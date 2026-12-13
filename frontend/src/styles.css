@@ -20,6 +20,7 @@ body {
   color: var(--text);
   font-family: -apple-system, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .page {
@@ -69,6 +70,7 @@ input {
 }
 
 input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 button, .btn {
   font: inherit;
@@ -98,6 +100,7 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .empty { text-align: center; color: var(--muted); padding: 32px 0; }
 
 .book-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.book-item { min-width: 0; }
 .book-item a {
   display: flex;
   justify-content: space-between;
@@ -109,10 +112,13 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
   border-radius: 12px;
   color: inherit;
   text-decoration: none;
+  min-width: 0;
 }
 .book-item a:hover { border-color: var(--primary); }
-.book-title { font-weight: 700; }
-.book-author { color: var(--muted); font-size: 0.9rem; }
+.book-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.book-title { font-weight: 700; overflow-wrap: anywhere; word-break: break-word; }
+.book-author { color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; word-break: break-word; }
+.book-item .badge { flex: 0 0 auto; }
 
 .badge {
   display: inline-block;
@@ -127,9 +133,9 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .badge.reading { background: var(--reading); }
 .badge.done { background: var(--done); }
 
-dl.detail { margin: 0 0 16px; display: grid; grid-template-columns: 8rem 1fr; gap: 8px 12px; }
+dl.detail { margin: 0 0 16px; display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 8px 12px; }
 dl.detail dt { color: var(--muted); }
-dl.detail dd { margin: 0; word-break: break-word; }
+dl.detail dd { margin: 0; overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
 
 .dialog-backdrop {
   position: fixed;
@@ -150,7 +156,7 @@ dl.detail dd { margin: 0; word-break: break-word; }
 
 @media (max-width: 480px) {
   .page { padding: 16px 12px 32px; }
-  dl.detail { grid-template-columns: 1fr; gap: 2px; }
+  dl.detail { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   dl.detail dd { margin-bottom: 8px; }
   .actions button, .actions .btn { flex: 1 1 auto; }
 }

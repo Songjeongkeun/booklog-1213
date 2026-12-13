@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError, MESSAGES, api, errorMessage, type Book } from '../api';
 import { useAuth } from '../AuthContext';
@@ -21,6 +21,12 @@ export default function BookDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const deleteBtnRef = useRef<HTMLButtonElement | null>(null);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
 
   function handleError(e: unknown) {
     if (e instanceof ApiError && e.status === 401) {
@@ -59,6 +65,82 @@ export default function BookDetailPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // 삭제 확인창이 열려 있는 동안 키보드 초점과 조작을 확인창 안에 가둔다.
+  useEffect(() => {
+    if (!confirming) return;
+    const card = cardRef.current;
+    const dialog = dialogRef.current;
+    const opener = document.activeElement as HTMLElement | null;
+    // 뒤쪽 화면은 초점과 보조기기 접근에서 제외한다.
+    if (card) {
+      card.setAttribute('inert', '');
+      card.setAttribute('aria-hidden', 'true');
+    }
+    const focusables = (): HTMLElement[] =>
+      dialog
+        ? Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled])'))
+        : [];
+    // 처음 초점은 안전한 '삭제 취소' 버튼에 둔다.
+    const first = focusables();
+    (first[first.length - 1] ?? dialog)?.focus();
+
+    function onKeyDown(ev: KeyboardEvent) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        if (!busyRef.current) setConfirming(false);
+        return;
+      }
+      if (ev.key === 'Tab') {
+        const items = focusables();
+        if (items.length === 0) {
+          ev.preventDefault();
+          dialog?.focus();
+          return;
+        }
+        const firstEl = items[0];
+        const lastEl = items[items.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const inside = !!active && !!dialog && dialog.contains(active);
+        if (ev.shiftKey) {
+          if (!inside || active === firstEl) {
+            ev.preventDefault();
+            lastEl.focus();
+          }
+        } else if (!inside || active === lastEl) {
+          ev.preventDefault();
+          firstEl.focus();
+        }
+        return;
+      }
+      if (ev.key === 'Enter') {
+        // 확인창 밖(배경)에서 Enter가 실행되지 않도록 막는다.
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !dialog || !dialog.contains(active)) {
+          ev.preventDefault();
+          focusables().pop()?.focus();
+        }
+      }
+    }
+    function onFocusIn(ev: FocusEvent) {
+      const t = ev.target as Node | null;
+      if (dialog && t && !dialog.contains(t)) {
+        focusables().pop()?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('focusin', onFocusIn);
+      if (card) {
+        card.removeAttribute('inert');
+        card.removeAttribute('aria-hidden');
+      }
+      // 닫히면 확인창을 연 버튼으로 초점을 돌려준다.
+      (deleteBtnRef.current ?? opener)?.focus();
+    };
+  }, [confirming]);
 
   async function onSaveProgress(e: FormEvent) {
     e.preventDefault();
@@ -108,7 +190,7 @@ export default function BookDetailPage() {
 
   return (
     <main className="page">
-      <div className="card">
+      <div className="card" ref={cardRef}>
         <h1>도서 상세</h1>
         {loading && <p className="muted">불러오는 중...</p>}
         {notFound && (
@@ -161,7 +243,12 @@ export default function BookDetailPage() {
           {book && (
             <>
               <button onClick={() => navigate(`/books/${id}/edit`)}>수정</button>
-              <button className="danger" onClick={() => setConfirming(true)} disabled={busy}>
+              <button
+                ref={deleteBtnRef}
+                className="danger"
+                onClick={() => setConfirming(true)}
+                disabled={busy}
+              >
                 삭제
               </button>
             </>
@@ -173,7 +260,14 @@ export default function BookDetailPage() {
 
       {confirming && (
         <div className="dialog-backdrop">
-          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-msg">
+          <div
+            className="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-msg"
+            tabIndex={-1}
+            ref={dialogRef}
+          >
             <p id="delete-msg">
               이 도서를 삭제하시겠습니까? 삭제하면 도서와 독서 진행 정보가 영구 삭제됩니다.
             </p>

@@ -72,7 +72,7 @@ export default function BookListPage() {
           {books.map((b) => (
             <li className="book-item" key={b.id}>
               <Link to={`/books/${b.id}`}>
-                <span>
+                <span className="book-info">
                   <span className="book-title">{b.title}</span>
                   <br />
                   <span className="book-author">{b.author}</span>
