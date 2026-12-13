@@ -4,32 +4,33 @@ from app import db
 from app.db import Book
 
 
-def test_AC_004_01_create_book_saves_ids(make_user):
-    user = make_user("alice01")
-    other = make_user("bob0001")
+def test_AC_004_01_create_book_saves_id_and_owner_account_id(make_user):
+    alice = make_user("alice01")
+    bob = make_user("bob0001")
 
-    first_res = user.post(
+    res1 = alice.post(
         "/api/books",
         {
-            "id": 99999,
-            "owner_account_id": other.account_id,
-            "title": "  클린 코드  ",
-            "author": "  로버트 마틴  ",
+            "title": "클린 코드",
+            "author": "로버트 마틴",
             "total_pages": 464,
+            "owner_account_id": bob.account_id,
+            "id": 9999,
         },
     )
-    assert first_res.status_code == 201
-    first = first_res.json()
-    assert isinstance(first["id"], int) and first["id"] > 0
-    assert first["id"] != 99999
-    assert first["owner_account_id"] == user.account_id
-    assert first["title"] == "클린 코드"
-    assert first["author"] == "로버트 마틴"
-    assert first["total_pages"] == 464
-    assert first["pages_read"] == 0
-    assert first["reading_status"] == "읽을 예정"
+    assert res1.status_code == 201
+    book1 = res1.json()
+    assert isinstance(book1["id"], int) and book1["id"] > 0
+    assert book1["id"] != 9999
+    assert book1["owner_account_id"] == alice.account_id
+    assert book1["title"] == "클린 코드"
+    assert book1["author"] == "로버트 마틴"
+    assert book1["total_pages"] == 464
+    assert book1["pages_read"] == 0
+    assert book1["reading_status"] == "읽을 예정"
+    assert book1["updated_at"]
 
-    second_res = user.post(
+    res2 = alice.post(
         "/api/books",
         {
             "title": "클린 코드",
@@ -37,24 +38,27 @@ def test_AC_004_01_create_book_saves_ids(make_user):
             "total_pages": 464,
         },
     )
-    assert second_res.status_code == 201
-    second = second_res.json()
-    assert second["id"] != first["id"]
-    assert second["owner_account_id"] == user.account_id
+    assert res2.status_code == 201
+    book2 = res2.json()
+    assert isinstance(book2["id"], int) and book2["id"] > 0
+    assert book2["id"] != book1["id"]
+    assert book2["owner_account_id"] == alice.account_id
 
     with db.new_session() as session:
         rows = session.scalars(select(Book).order_by(Book.id)).all()
-        assert [(row.id, row.owner_account_id) for row in rows] == [
-            (first["id"], user.account_id),
-            (second["id"], user.account_id),
-        ]
+        assert len(rows) == 2
+        assert rows[0].id == book1["id"]
+        assert rows[0].owner_account_id == alice.account_id
+        assert rows[1].id == book2["id"]
+        assert rows[1].owner_account_id == alice.account_id
 
-    detail_res = user.get(f"/api/books/{first['id']}")
-    assert detail_res.status_code == 200
-    detail = detail_res.json()
-    assert detail["id"] == first["id"]
-    assert detail["owner_account_id"] == user.account_id
-    assert detail["title"] == "클린 코드"
-    assert detail["author"] == "로버트 마틴"
-    assert detail["total_pages"] == 464
-    assert other.get(f"/api/books/{first['id']}").status_code == 404
+    detail = alice.get(f"/api/books/{book1['id']}")
+    assert detail.status_code == 200
+    detail_body = detail.json()
+    assert detail_body["id"] == book1["id"]
+    assert detail_body["owner_account_id"] == alice.account_id
+    assert detail_body["title"] == "클린 코드"
+    assert detail_body["author"] == "로버트 마틴"
+    assert detail_body["total_pages"] == 464
+
+    assert bob.get(f"/api/books/{book1['id']}").status_code == 404

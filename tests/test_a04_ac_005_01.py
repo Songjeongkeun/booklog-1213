@@ -6,65 +6,103 @@ from app import db
 from app.db import Book, utcnow
 
 
-def test_AC_005_01_list_owner_books_sorted(make_user):
-    owner = make_user("alice01")
-    other = make_user("bobbob1")
+def test_AC_005_01_list_books_owner_only_and_sorted_by_updated_at_and_id_desc(
+    make_user, client
+):
+    unauth = client.get("/api/books")
+    assert unauth.status_code == 401
 
-    other_book = other.create_book("타인 도서", "다른 저자", 150)
-    b1 = owner.create_book("첫 번째 책", "저자1", 100)
-    b2 = owner.create_book("두 번째 책", "저자2", 200)
-    b3 = owner.create_book("세 번째 책", "저자3", 300)
+    alice = make_user("alice01")
+    bob = make_user("bobbob1")
 
-    owner_resp = owner.get("/api/books")
-    assert owner_resp.status_code == 200
-    owner_items = owner_resp.json()["items"]
-    owner_ids = [item["id"] for item in owner_items]
-    assert set(owner_ids) == {b1["id"], b2["id"], b3["id"]}
-    assert other_book["id"] not in owner_ids
-    assert owner_ids == [b3["id"], b2["id"], b1["id"]]
+    bob_book_1 = bob.create_book("Bob First", "Bob Author", 120)
+    alice_book_1 = alice.create_book("Alice First", "Alice Author", 100)
+    alice_book_2 = alice.create_book("Alice Second", "Alice Author", 200)
+    bob_book_2 = bob.create_book("Bob Second", "Bob Author", 150)
+    alice_book_3 = alice.create_book("Alice Third", "Alice Author", 300)
 
-    other_resp = other.get("/api/books")
-    assert other_resp.status_code == 200
-    assert [item["id"] for item in other_resp.json()["items"]] == [other_book["id"]]
+    alice_res = alice.get("/api/books")
+    assert alice_res.status_code == 200
+    alice_items = alice_res.json()["items"]
+    alice_ids = [item["id"] for item in alice_items]
+    assert set(alice_ids) == {
+        alice_book_1["id"],
+        alice_book_2["id"],
+        alice_book_3["id"],
+    }
+    assert bob_book_1["id"] not in alice_ids
+    assert bob_book_2["id"] not in alice_ids
+    assert alice_ids == [alice_book_3["id"], alice_book_2["id"], alice_book_1["id"]]
 
-    # b1을 수정하면 updated_at이 가장 최신이 되어 목록 맨 앞으로 이동한다.
-    update_resp = owner.put(f"/api/books/{b1['id']}/progress", {"pages_read": 10})
-    assert update_resp.status_code == 200
-    after_update_ids = [item["id"] for item in owner.get("/api/books").json()["items"]]
-    assert after_update_ids[0] == b1["id"]
-    assert other_book["id"] not in after_update_ids
+    bob_res = bob.get("/api/books")
+    assert bob_res.status_code == 200
+    bob_ids = [item["id"] for item in bob_res.json()["items"]]
+    assert bob_ids == [bob_book_2["id"], bob_book_1["id"]]
 
-    # 수정 시각 내림차순, 동일 시각이면 도서 ID 내림차순 검증
-    older_time = utcnow() + timedelta(days=1)
-    newer_time = utcnow() + timedelta(days=2)
-    with db.new_session() as session:
+    # 가장 먼저 만든 도서를 수정하면 수정 시각이 갱신되어 목록 맨 앞으로 이동한다.
+    upd = alice.put(
+        f"/api/books/{alice_book_1['id']}",
+        {"title": "Alice First Updated", "author": "Alice Author", "total_pages": 110},
+    )
+    assert upd.status_code == 200
+    alice_ids_after_update = [
+        item["id"] for item in alice.get("/api/books").json()["items"]
+    ]
+    assert alice_ids_after_update == [
+        alice_book_1["id"],
+        alice_book_3["id"],
+        alice_book_2["id"],
+    ]
+
+    # 진행 상태를 변경해도 수정 시각이 갱신되어 목록 맨 앞으로 이동한다.
+    prog = alice.put(f"/api/books/{alice_book_2['id']}/progress", {"pages_read": 50})
+    assert prog.status_code == 200
+    alice_ids_after_progress = [
+        item["id"] for item in alice.get("/api/books").json()["items"]
+    ]
+    assert alice_ids_after_progress == [
+        alice_book_2["id"],
+        alice_book_1["id"],
+        alice_book_3["id"],
+    ]
+
+    # 수정 시각이 동일한 경우 도서 ID 내림차순으로 정렬한다.
+    t_older = utcnow() + timedelta(days=1)
+    t_newer = t_older + timedelta(minutes=5)
+    with db.new_session() as s:
         rows = {
             row.id: row
-            for row in session.scalars(
-                select(Book).where(Book.owner_account_id == owner.account_id)
+            for row in s.scalars(
+                select(Book).where(Book.owner_account_id == alice.account_id)
             )
         }
-        rows[b1["id"]].updated_at = older_time
-        rows[b3["id"]].updated_at = older_time
-        rows[b2["id"]].updated_at = newer_time
-        session.commit()
+        rows[alice_book_1["id"]].updated_at = t_older
+        rows[alice_book_3["id"]].updated_at = t_older
+        rows[alice_book_2["id"]].updated_at = t_newer
+        s.commit()
 
-    sorted_resp = owner.get("/api/books")
-    assert sorted_resp.status_code == 200
-    sorted_ids = [item["id"] for item in sorted_resp.json()["items"]]
-    assert sorted_ids == [b2["id"], b3["id"], b1["id"]]
+    tie_res = alice.get("/api/books")
+    assert tie_res.status_code == 200
+    tie_ids = [item["id"] for item in tie_res.json()["items"]]
+    assert tie_ids == [
+        alice_book_2["id"],
+        alice_book_3["id"],
+        alice_book_1["id"],
+    ]
 
-    # 모든 도서의 수정 시각이 동일하면 도서 ID 내림차순으로 정렬한다.
-    with db.new_session() as session:
-        for row in session.scalars(
-            select(Book).where(Book.owner_account_id == owner.account_id)
+    # 모든 도서의 수정 시각이 동일하면 전체가 ID 내림차순으로 정렬된다.
+    t_same = t_newer + timedelta(minutes=5)
+    with db.new_session() as s:
+        for row in s.scalars(
+            select(Book).where(Book.owner_account_id == alice.account_id)
         ):
-            row.updated_at = newer_time
-        session.commit()
+            row.updated_at = t_same
+        s.commit()
 
-    tie_resp = owner.get("/api/books")
-    assert tie_resp.status_code == 200
-    tie_ids = [item["id"] for item in tie_resp.json()["items"]]
-    assert tie_ids == sorted([b1["id"], b2["id"], b3["id"]], reverse=True)
-    assert tie_ids == [b3["id"], b2["id"], b1["id"]]
-    assert other_book["id"] not in tie_ids
+    all_same_res = alice.get("/api/books")
+    assert all_same_res.status_code == 200
+    all_same_ids = [item["id"] for item in all_same_res.json()["items"]]
+    assert all_same_ids == sorted(
+        [alice_book_1["id"], alice_book_2["id"], alice_book_3["id"]],
+        reverse=True,
+    )

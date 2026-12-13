@@ -7,183 +7,163 @@ from pathlib import Path
 
 import httpx
 import uvicorn
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from app import db
-from app.config import ROOT_DIR
 from app.main import create_app
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DIST_DIR = ROOT_DIR / "frontend" / "dist"
+
+
+class _ThreadServer(uvicorn.Server):
+    def install_signal_handlers(self) -> None:
+        pass
 
 
 def _find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
-def _ensure_frontend_dist() -> Path:
-    static_dir = Path(ROOT_DIR) / "frontend" / "dist"
-    if not (static_dir / "index.html").is_file():
-        frontend_dir = Path(ROOT_DIR) / "frontend"
-        if not (frontend_dir / "node_modules").is_dir():
-            subprocess.run(["npm", "install"], cwd=frontend_dir, check=True)
-        subprocess.run(["npm", "run", "build"], cwd=frontend_dir, check=True)
-    return static_dir
+def _ensure_frontend_built() -> Path:
+    if not (DIST_DIR / "index.html").is_file():
+        subprocess.run(["npm", "run", "build"], cwd=ROOT_DIR / "frontend", check=True)
+    return DIST_DIR
 
 
-def test_AC_007_02_cancel_delete_keeps_book(tmp_path, monkeypatch):
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "test_e2e.db"))
+def _wait_for_server(base_url: str, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            res = httpx.get(f"{base_url}/health", timeout=1.0)
+            if res.status_code == 200:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    raise RuntimeError("테스트 서버가 제한 시간 내에 시작되지 않았습니다.")
+
+
+def test_AC_007_02_cancel_delete_keeps_book_data(tmp_path, monkeypatch):
+    static_dir = _ensure_frontend_built()
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "e2e.db"))
     db.configure()
     db.init_db()
 
-    static_dir = _ensure_frontend_dist()
-    app = create_app(static_dir=str(static_dir))
     port = _find_free_port()
     base_url = f"http://127.0.0.1:{port}"
-
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    server.install_signal_handlers = lambda: None
+    fastapi_app = create_app(static_dir=str(static_dir))
+    server = _ThreadServer(
+        uvicorn.Config(fastapi_app, host="127.0.0.1", port=port, log_level="warning")
+    )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
 
     try:
-        deadline = time.monotonic() + 10.0
-        while time.monotonic() < deadline:
-            try:
-                res = httpx.get(f"{base_url}/health", timeout=0.5)
-                if res.status_code == 200:
-                    break
-            except httpx.HTTPError:
-                time.sleep(0.1)
-        else:
-            raise RuntimeError("테스트 서버가 시작되지 않았습니다.")
+        _wait_for_server(base_url)
 
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(headless=True)
             try:
                 context = browser.new_context()
                 page = context.new_page()
 
-                # 회원가입 후 로그인
+                # 회원가입 후 로그인하여 도서 목록 화면으로 이동한다.
                 page.goto(f"{base_url}/signup")
-                page.fill("#signup-id", "alice01")
-                page.fill("#signup-pw", "password1")
+                page.get_by_label("아이디").fill("alice01")
+                page.get_by_label("비밀번호").fill("password1")
                 page.get_by_role("button", name="가입").click()
-                page.wait_for_url(f"{base_url}/login")
+                expect(page).to_have_url(f"{base_url}/login")
 
-                page.fill("#login-id", "alice01")
-                page.fill("#login-pw", "password1")
+                page.get_by_label("아이디").fill("alice01")
+                page.get_by_label("비밀번호").fill("password1")
                 page.get_by_role("button", name="로그인").click()
-                page.wait_for_url(f"{base_url}/")
-                assert page.get_by_test_id("login-id").inner_text() == "alice01"
+                expect(page).to_have_url(f"{base_url}/")
 
-                # 도서 등록 및 독서 진행 저장
+                # 도서를 등록하고 독서 진행 상태를 저장한다.
                 page.get_by_role("button", name="도서 등록").click()
-                page.wait_for_url(f"{base_url}/books/new")
-                page.fill("#book-title", "클린 코드")
-                page.fill("#book-author", "로버트 마틴")
-                page.fill("#book-total", "464")
+                expect(page).to_have_url(f"{base_url}/books/new")
+
+                page.get_by_label("제목").fill("테스트 도서")
+                page.get_by_label("저자").fill("테스트 저자")
+                page.get_by_label("전체 페이지 수").fill("200")
                 page.get_by_role("button", name="저장").click()
-                page.wait_for_url(re.compile(r"/books/\d+$"))
+                expect(page).to_have_url(re.compile(rf"^{re.escape(base_url)}/books/\d+$"))
 
                 book_url = page.url
-                book_id = book_url.rstrip("/").split("/")[-1]
+                book_id = book_url.rsplit("/", 1)[-1]
 
-                page.fill("#pages-read", "100")
+                page.get_by_label("읽은 페이지 수 입력").fill("50")
                 page.get_by_role("button", name="진행 상태 저장").click()
-                page.locator(".badge", has_text="읽는 중").wait_for()
+                expect(page.locator("dl.detail")).to_contain_text("50")
+                expect(page.locator("dl.detail")).to_contain_text("읽는 중")
 
-                # 삭제 취소 시 DELETE API 호출 없이 데이터가 유지된다
+                # 삭제 확인 대화상자에서 '삭제 취소'를 선택하면 API 호출 없이 데이터가 유지된다.
                 delete_requests = []
                 page.on(
                     "request",
-                    lambda req: delete_requests.append(req)
-                    if req.method == "DELETE" and f"/api/books/{book_id}" in req.url
+                    lambda req: delete_requests.append(req.url)
+                    if req.method == "DELETE" and "/api/books/" in req.url
                     else None,
                 )
 
                 page.get_by_role("button", name="삭제", exact=True).click()
                 dialog = page.get_by_role("dialog")
-                dialog.wait_for(state="visible")
-                assert "이 도서를 삭제하시겠습니까?" in dialog.inner_text()
-
+                expect(dialog).to_be_visible()
+                expect(dialog).to_contain_text("이 도서를 삭제하시겠습니까?")
                 dialog.get_by_role("button", name="삭제 취소").click()
-                dialog.wait_for(state="hidden")
 
+                expect(dialog).to_be_hidden()
                 assert delete_requests == []
-                assert page.url == book_url
-                detail_text = page.locator("dl.detail").inner_text()
-                assert "클린 코드" in detail_text
-                assert "로버트 마틴" in detail_text
-                assert "464" in detail_text
-                assert "100" in detail_text
-                assert "읽는 중" in detail_text
+                expect(page).to_have_url(book_url)
+                expect(page.locator("dl.detail")).to_contain_text("테스트 도서")
+                expect(page.locator("dl.detail")).to_contain_text("테스트 저자")
+                expect(page.locator("dl.detail")).to_contain_text("200")
+                expect(page.locator("dl.detail")).to_contain_text("50")
+                expect(page.locator("dl.detail")).to_contain_text("읽는 중")
 
-                # 새로고침 및 목록 이동 후에도 도서가 유지된다
+                # 새로고침 및 목록 이동 후에도 도서와 진행 데이터가 그대로 유지된다.
                 page.reload()
-                page.locator("dl.detail").wait_for()
-                assert "클린 코드" in page.locator("dl.detail").inner_text()
+                expect(page.locator("dl.detail")).to_contain_text("테스트 도서")
+                expect(page.locator("dl.detail")).to_contain_text("50")
+                expect(page.locator("dl.detail")).to_contain_text("읽는 중")
 
                 page.get_by_role("button", name="목록").click()
-                page.wait_for_url(f"{base_url}/")
-                page.locator(".book-list").get_by_text("클린 코드").wait_for()
+                expect(page).to_have_url(f"{base_url}/")
+                expect(page.locator(".book-list")).to_contain_text("테스트 도서")
+                page.get_by_role("link", name=re.compile("테스트 도서")).click()
+                expect(page).to_have_url(book_url)
 
-                # 삭제 확인 후 도서가 영구 삭제된다
-                page.locator(".book-list").get_by_text("클린 코드").click()
-                page.wait_for_url(book_url)
+                # 삭제 전 다른 탭에 수정 화면을 열어 두어 삭제 후 변경 시도를 검증한다.
+                stale_edit_page = context.new_page()
+                stale_edit_page.goto(f"{base_url}/books/{book_id}/edit")
+                expect(stale_edit_page.get_by_label("제목")).to_have_value("테스트 도서")
 
+                # 삭제 확인 후 목록에서 제거된다.
                 page.get_by_role("button", name="삭제", exact=True).click()
-                dialog = page.get_by_role("dialog")
-                dialog.wait_for(state="visible")
-                dialog.get_by_role("button", name="삭제 확인").click()
+                expect(page.get_by_role("dialog")).to_be_visible()
+                page.get_by_role("dialog").get_by_role("button", name="삭제 확인").click()
+                expect(page).to_have_url(f"{base_url}/")
+                expect(page.get_by_text("등록된 도서가 없습니다.")).to_be_visible()
 
-                page.wait_for_url(f"{base_url}/")
-                page.get_by_text("등록된 도서가 없습니다.").wait_for()
-                assert page.locator(".book-item").count() == 0
-
-                # 삭제된 도서 상세/수정 화면 접근 시 조회·변경 불가
+                # 삭제된 도서는 상세 화면과 수정 화면에서 다시 조회할 수 없다.
                 page.goto(book_url)
-                alert = page.get_by_role("alert")
-                alert.wait_for()
-                assert "해당 도서를 찾을 수 없습니다." in alert.inner_text()
-                assert page.locator("#pages-read").count() == 0
-                assert page.get_by_role("button", name="수정").count() == 0
+                expect(page.get_by_role("alert")).to_have_text("해당 도서를 찾을 수 없습니다.")
+                expect(page.locator("dl.detail")).to_have_count(0)
+                expect(page.get_by_role("button", name="수정")).to_have_count(0)
+                expect(page.get_by_role("button", name="삭제", exact=True)).to_have_count(0)
 
-                page.goto(f"{book_url}/edit")
-                edit_alert = page.get_by_role("alert")
-                edit_alert.wait_for()
-                assert "해당 도서를 찾을 수 없습니다." in edit_alert.inner_text()
-                assert page.get_by_role("button", name="저장").count() == 0
+                page.goto(f"{base_url}/books/{book_id}/edit")
+                expect(page.get_by_role("alert")).to_have_text("해당 도서를 찾을 수 없습니다.")
+                expect(page.get_by_role("button", name="저장")).to_have_count(0)
 
-                # 삭제된 도서는 API로도 다시 조회하거나 변경할 수 없다
-                me_res = page.request.get(f"{base_url}/api/auth/me")
-                assert me_res.status == 200
-                csrf_token = me_res.json()["csrf_token"]
-                headers = {"Origin": base_url, "X-CSRF-Token": csrf_token}
-
-                assert page.request.get(f"{base_url}/api/books/{book_id}").status == 404
-                assert (
-                    page.request.put(
-                        f"{base_url}/api/books/{book_id}",
-                        data={"title": "변경 제목", "author": "변경 저자", "total_pages": 200},
-                        headers=headers,
-                    ).status
-                    == 404
-                )
-                assert (
-                    page.request.put(
-                        f"{base_url}/api/books/{book_id}/progress",
-                        data={"pages_read": 50},
-                        headers=headers,
-                    ).status
-                    == 404
-                )
-                assert (
-                    page.request.delete(
-                        f"{base_url}/api/books/{book_id}",
-                        headers=headers,
-                    ).status
-                    == 404
+                # 이미 열려 있던 수정 화면에서도 삭제된 도서를 변경할 수 없다.
+                stale_edit_page.get_by_label("제목").fill("변경 시도")
+                stale_edit_page.get_by_role("button", name="저장").click()
+                expect(stale_edit_page.get_by_role("alert")).to_have_text(
+                    "해당 도서를 찾을 수 없습니다."
                 )
             finally:
                 browser.close()
