@@ -1,0 +1,148 @@
+{
+  "criteria": [
+    {
+      "id": "AC-001-01",
+      "feature_id": "FEAT-001",
+      "kind": "정상",
+      "condition": "유효한 아이디와 비밀번호로 가입하면 고유 계정을 생성하고 로그인 화면으로 이동한다.",
+      "source": "release_scope.features[0].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-001-02",
+      "feature_id": "FEAT-001",
+      "kind": "정상",
+      "condition": "이미 등록된 아이디 또는 유효하지 않은 입력값으로는 계정을 생성하지 않는다.",
+      "source": "release_scope.features[0].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-002-01",
+      "feature_id": "FEAT-002",
+      "kind": "정상",
+      "condition": "올바른 인증 정보로 로그인하면 서버 세션을 생성하고 도서 목록 화면으로 이동한다.",
+      "source": "release_scope.features[1].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-002-02",
+      "feature_id": "FEAT-002",
+      "kind": "정상",
+      "condition": "잘못된 인증 정보로는 세션을 생성하지 않는다.",
+      "source": "release_scope.features[1].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-003-01",
+      "feature_id": "FEAT-003",
+      "kind": "정상",
+      "condition": "로그아웃하면 현재 서버 세션을 무효화하고 인증 쿠키를 제거한 뒤 로그인 화면으로 이동한다.",
+      "source": "release_scope.features[2].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-003-02",
+      "feature_id": "FEAT-003",
+      "kind": "정상",
+      "condition": "종료된 세션으로 보호된 화면이나 API에 다시 접근할 수 없다.",
+      "source": "release_scope.features[2].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-004-01",
+      "feature_id": "FEAT-004",
+      "kind": "정상",
+      "condition": "유효한 필수값으로 등록하면 고유 도서 ID와 소유자 계정 ID를 저장하고 도서 상세 화면으로 이동한다.",
+      "source": "release_scope.features[3].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-004-02",
+      "feature_id": "FEAT-004",
+      "kind": "정상",
+      "condition": "신규 도서의 읽은 페이지 수는 0이며 독서 상태는 읽을 예정으로 표시한다.",
+      "source": "release_scope.features[3].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-005-01",
+      "feature_id": "FEAT-005",
+      "kind": "정상",
+      "condition": "본인의 도서만 조회할 수 있으며 목록은 수정 시각 내림차순, 동일 시각이면 도서 ID 내림차순으로 정렬한다.",
+      "source": "release_scope.features[4].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-005-02",
+      "feature_id": "FEAT-005",
+      "kind": "정상",
+      "condition": "상세 화면에는 제목, 저자, 전체 페이지 수, 읽은 페이지 수, 독서 상태를 표시하며 등록된 도서가 없으면 빈 목록 안내를 표시한다.",
+      "source": "release_scope.features[4].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-006-01",
+      "feature_id": "FEAT-006",
+      "kind": "정상",
+      "condition": "유효한 입력으로 수정하면 도서 ID와 소유자 계정 ID를 유지하면서 변경 내용을 저장하고 상세 화면에 반영한다.",
+      "source": "release_scope.features[5].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-006-02",
+      "feature_id": "FEAT-006",
+      "kind": "정상",
+      "condition": "전체 페이지 수를 현재 읽은 페이지 수보다 작게 변경하거나 입력 범위를 위반하면 기존 내용을 유지한다.",
+      "source": "release_scope.features[5].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-007-01",
+      "feature_id": "FEAT-007",
+      "kind": "정상",
+      "condition": "상세 화면에서 삭제 확인 후 삭제하면 해당 도서와 독서 진행 정보를 영구 삭제하고 목록으로 이동한다.",
+      "source": "release_scope.features[6].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-007-02",
+      "feature_id": "FEAT-007",
+      "kind": "정상",
+      "condition": "삭제를 취소하면 데이터를 유지하며 삭제된 도서는 다시 조회하거나 변경할 수 없다.",
+      "source": "release_scope.features[6].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-008-01",
+      "feature_id": "FEAT-008",
+      "kind": "정상",
+      "condition": "읽은 페이지 수를 0 이상 전체 페이지 수 이하의 정수로 저장하고 독서 상태를 자동 계산하여 표시한다.",
+      "source": "release_scope.features[7].done_criteria",
+      "origin": "명시",
+      "required": true
+    },
+    {
+      "id": "AC-008-02",
+      "feature_id": "FEAT-008",
+      "kind": "정상",
+      "condition": "범위를 벗어난 값을 거부하고 기존 읽은 페이지 수와 독서 상태를 유지한다.",
+      "source": "release_scope.features[7].done_criteria",
+      "origin": "명시",
+      "required": true
+    }
+  ]
+}
