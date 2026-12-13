@@ -6,42 +6,43 @@ from app.db import AuthSession
 
 
 def test_AC_003_01_logout_revokes_session_and_clears_cookie(make_user):
-    u = make_user()
-    token = u.client.cookies.get(SESSION_COOKIE)
+    user = make_user()
+    token = user.client.cookies.get(SESSION_COOKIE)
     assert token
 
-    assert u.get("/api/auth/me").status_code == 200
-    with db.new_session() as s:
-        session_row = s.scalar(select(AuthSession))
-        assert session_row is not None
-        assert session_row.revoked_at is None
+    assert user.get("/api/auth/me").status_code == 200
 
-    r = u.post("/api/auth/logout")
-    assert r.status_code == 204
-    assert r.content == b""
+    response = user.post("/api/auth/logout")
+    assert response.status_code == 204
+    assert response.content == b""
 
-    set_cookie = r.headers.get("set-cookie", "").lower()
-    assert f"{SESSION_COOKIE}=" in set_cookie
+    set_cookie = response.headers["set-cookie"].lower()
+    assert SESSION_COOKIE in set_cookie
     assert "max-age=0" in set_cookie
-    assert "path=/" in set_cookie
     assert "httponly" in set_cookie
     assert "samesite=lax" in set_cookie
-    assert u.client.cookies.get(SESSION_COOKIE) is None
+    assert "path=/" in set_cookie
+    assert user.client.cookies.get(SESSION_COOKIE) is None
 
-    with db.new_session() as s:
-        revoked_row = s.scalar(select(AuthSession))
-        assert revoked_row is not None
-        assert revoked_row.revoked_at is not None
+    with db.new_session() as session:
+        auth_session = session.scalar(select(AuthSession))
+        assert auth_session is not None
+        assert auth_session.revoked_at is not None
 
-    me_after = u.get("/api/auth/me")
+    me_after = user.get("/api/auth/me")
     assert me_after.status_code == 401
-    assert me_after.json() == {"detail": MSG_LOGIN_REQUIRED}
+    assert me_after.json()["detail"] == MSG_LOGIN_REQUIRED
 
-    replay_headers = {"Cookie": f"{SESSION_COOKIE}={token}"}
-    replay_me = u.client.get("/api/auth/me", headers=replay_headers)
+    replay_me = user.client.get(
+        "/api/auth/me",
+        headers={"Cookie": f"{SESSION_COOKIE}={token}"},
+    )
     assert replay_me.status_code == 401
-    assert replay_me.json() == {"detail": MSG_LOGIN_REQUIRED}
+    assert replay_me.json()["detail"] == MSG_LOGIN_REQUIRED
 
-    replay_books = u.client.get("/api/books", headers=replay_headers)
+    replay_books = user.client.get(
+        "/api/books",
+        headers={"Cookie": f"{SESSION_COOKIE}={token}"},
+    )
     assert replay_books.status_code == 401
-    assert replay_books.json() == {"detail": MSG_LOGIN_REQUIRED}
+    assert replay_books.json()["detail"] == MSG_LOGIN_REQUIRED

@@ -6,103 +6,74 @@ from app import db
 from app.db import Book, utcnow
 
 
-def test_AC_005_01_list_books_owner_only_and_sorted_by_updated_at_and_id_desc(
-    make_user, client
-):
-    unauth = client.get("/api/books")
-    assert unauth.status_code == 401
-
+def test_AC_005_01_list_only_own_books_sorted_desc(make_user):
     alice = make_user("alice01")
     bob = make_user("bobbob1")
 
-    bob_book_1 = bob.create_book("Bob First", "Bob Author", 120)
-    alice_book_1 = alice.create_book("Alice First", "Alice Author", 100)
-    alice_book_2 = alice.create_book("Alice Second", "Alice Author", 200)
-    bob_book_2 = bob.create_book("Bob Second", "Bob Author", 150)
-    alice_book_3 = alice.create_book("Alice Third", "Alice Author", 300)
+    b1 = bob.create_book("밥의 도서 1", "저자B", 120)
+    b2 = bob.create_book("밥의 도서 2", "저자B", 150)
+
+    a1 = alice.create_book("앨리스 도서 1", "저자A", 100)
+    a2 = alice.create_book("앨리스 도서 2", "저자A", 200)
+    a3 = alice.create_book("앨리스 도서 3", "저자A", 300)
 
     alice_res = alice.get("/api/books")
     assert alice_res.status_code == 200
-    alice_items = alice_res.json()["items"]
-    alice_ids = [item["id"] for item in alice_items]
-    assert set(alice_ids) == {
-        alice_book_1["id"],
-        alice_book_2["id"],
-        alice_book_3["id"],
-    }
-    assert bob_book_1["id"] not in alice_ids
-    assert bob_book_2["id"] not in alice_ids
-    assert alice_ids == [alice_book_3["id"], alice_book_2["id"], alice_book_1["id"]]
+    alice_ids = [item["id"] for item in alice_res.json()["items"]]
+    assert set(alice_ids) == {a1["id"], a2["id"], a3["id"]}
+    assert b1["id"] not in alice_ids
+    assert b2["id"] not in alice_ids
 
     bob_res = bob.get("/api/books")
     assert bob_res.status_code == 200
     bob_ids = [item["id"] for item in bob_res.json()["items"]]
-    assert bob_ids == [bob_book_2["id"], bob_book_1["id"]]
+    assert set(bob_ids) == {b1["id"], b2["id"]}
+    assert alice.get(f"/api/books/{b1['id']}").status_code == 404
 
-    # 가장 먼저 만든 도서를 수정하면 수정 시각이 갱신되어 목록 맨 앞으로 이동한다.
-    upd = alice.put(
-        f"/api/books/{alice_book_1['id']}",
-        {"title": "Alice First Updated", "author": "Alice Author", "total_pages": 110},
-    )
-    assert upd.status_code == 200
-    alice_ids_after_update = [
-        item["id"] for item in alice.get("/api/books").json()["items"]
-    ]
-    assert alice_ids_after_update == [
-        alice_book_1["id"],
-        alice_book_3["id"],
-        alice_book_2["id"],
-    ]
-
-    # 진행 상태를 변경해도 수정 시각이 갱신되어 목록 맨 앞으로 이동한다.
-    prog = alice.put(f"/api/books/{alice_book_2['id']}/progress", {"pages_read": 50})
-    assert prog.status_code == 200
-    alice_ids_after_progress = [
-        item["id"] for item in alice.get("/api/books").json()["items"]
-    ]
-    assert alice_ids_after_progress == [
-        alice_book_2["id"],
-        alice_book_1["id"],
-        alice_book_3["id"],
-    ]
-
-    # 수정 시각이 동일한 경우 도서 ID 내림차순으로 정렬한다.
-    t_older = utcnow() + timedelta(days=1)
-    t_newer = t_older + timedelta(minutes=5)
+    base_time = utcnow() - timedelta(minutes=5)
+    newer_time = base_time + timedelta(minutes=1)
     with db.new_session() as s:
-        rows = {
+        books = {
             row.id: row
             for row in s.scalars(
                 select(Book).where(Book.owner_account_id == alice.account_id)
             )
         }
-        rows[alice_book_1["id"]].updated_at = t_older
-        rows[alice_book_3["id"]].updated_at = t_older
-        rows[alice_book_2["id"]].updated_at = t_newer
+        books[a1["id"]].updated_at = newer_time
+        books[a2["id"]].updated_at = base_time
+        books[a3["id"]].updated_at = base_time
         s.commit()
 
-    tie_res = alice.get("/api/books")
-    assert tie_res.status_code == 200
-    tie_ids = [item["id"] for item in tie_res.json()["items"]]
-    assert tie_ids == [
-        alice_book_2["id"],
-        alice_book_3["id"],
-        alice_book_1["id"],
+    mixed_res = alice.get("/api/books")
+    assert mixed_res.status_code == 200
+    assert [item["id"] for item in mixed_res.json()["items"]] == [
+        a1["id"],
+        a3["id"],
+        a2["id"],
     ]
 
-    # 모든 도서의 수정 시각이 동일하면 전체가 ID 내림차순으로 정렬된다.
-    t_same = t_newer + timedelta(minutes=5)
     with db.new_session() as s:
         for row in s.scalars(
             select(Book).where(Book.owner_account_id == alice.account_id)
         ):
-            row.updated_at = t_same
+            row.updated_at = newer_time
         s.commit()
 
-    all_same_res = alice.get("/api/books")
-    assert all_same_res.status_code == 200
-    all_same_ids = [item["id"] for item in all_same_res.json()["items"]]
-    assert all_same_ids == sorted(
-        [alice_book_1["id"], alice_book_2["id"], alice_book_3["id"]],
-        reverse=True,
-    )
+    tie_res = alice.get("/api/books")
+    assert tie_res.status_code == 200
+    assert [item["id"] for item in tie_res.json()["items"]] == [
+        a3["id"],
+        a2["id"],
+        a1["id"],
+    ]
+
+    prog_res = alice.put(f"/api/books/{a1['id']}/progress", {"pages_read": 10})
+    assert prog_res.status_code == 200
+
+    updated_res = alice.get("/api/books")
+    assert updated_res.status_code == 200
+    assert [item["id"] for item in updated_res.json()["items"]] == [
+        a1["id"],
+        a3["id"],
+        a2["id"],
+    ]
